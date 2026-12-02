@@ -16,8 +16,9 @@ contre un serveur simulé.
    (exécuter des actions)** pour les commandes.
 2. Copiez le jeton entier : sa seconde partie (après le point) est l'adresse de
    votre SUPLA Cloud. Gladys n'envoie le jeton qu'à ce serveur, en HTTPS, avec
-   un certificat valide (un SUPLA Cloud auto-hébergé avec un certificat
-   auto-signé n'est pas encore pris en charge).
+   un certificat valide et un nom de domaine public (un SUPLA Cloud
+   auto-hébergé avec un certificat auto-signé, une adresse IP ou `localhost`
+   ne sont pas pris en charge).
 3. Collez-le dans la configuration de l'intégration, enregistrez, puis ajoutez
    les appareils depuis la Découverte.
 
@@ -46,21 +47,30 @@ lectures en pause (1 min à 6 h, croissante, gardée après un redémarrage).
 ## Commandes et options
 
 - **Jamais bloquées** : éteindre une lumière ou un relais, arrêter un volet,
-  fermer un portail. Elles ne sont refusées que si l'intégration n'a pas de
-  jeton valide, ou si SUPLA Cloud répond une erreur (action impossible sur ce
-  canal, ou jeton sans le droit « exécuter des actions »). Aucune option,
-  pause, quota, jeton refusé, canal hors ligne, lecture ou autre commande en
-  cours ne les retient. Un Éteindre est gardé jusqu'à ce qu'une lecture montre
-  le canal éteint : tant qu'il se lit allumé, les lectures suivantes le
-  renvoient (3 fois au plus, 10 min au plus) ; une commande plus récente de ce
-  canal, partie, l'annule. Un Fermer n'est jamais renvoyé de lui-même : une
-  impulsion de plus pourrait rouvrir le portail.
+  fermer un portail. Elles ne sont refusées que dans ces cas : l'intégration
+  n'a pas de jeton valide ; SUPLA Cloud répond une erreur (action impossible
+  sur ce canal, ou jeton sans le droit « exécuter des actions ») ; le réseau
+  ne permet pas de l'envoyer en 3,5 s (« rien envoyé » ; un Éteindre est alors
+  gardé, voir plus bas). Aucune option, pause, quota, jeton refusé, canal hors
+  ligne, lecture, autre commande en cours, bouton Tester ni nouveau jeton
+  enregistré ne les retient ni ne les coupe en vol. Un Éteindre est gardé
+  jusqu'à ce qu'une lecture, partie après lui, montre le canal éteint : tant
+  qu'il se lit allumé, les lectures suivantes le renvoient (3 fois au plus,
+  10 min au plus). Une commande plus récente de ce canal l'annule seulement si
+  SUPLA Cloud l'accepte (2xx) ; refusée (4xx, 429) ou sans réponse, l'Éteindre
+  reste gardé. Une fois le canal lu éteint, il n'est plus renvoyé : un
+  allumage ensuite par l'appli SUPLA ou un interrupteur n'est pas visé. Limite :
+  une lampe rallumée par l'appli SUPLA avant toute lecture qui la montre
+  éteinte (relecture à 3 s manquée, canal hors ligne) est éteinte de nouveau.
+  Un Fermer n'est jamais renvoyé de lui-même : une impulsion de plus pourrait
+  rouvrir le portail.
 - **Derrière une option, désactivée par défaut** : allumer un relais
   (_Autoriser l'allumage des relais_), ouvrir un portail ou une porte de
   garage (_Autoriser l'ouverture des portails et portes de garage_), ouvrir
   une serrure (_Autoriser l'ouverture des serrures_). Fermer une porte de
   garage exige aussi l'option des portails : une porte à bascule bouge à
-  chaque impulsion, quelle que soit sa position. Pendant 30 s après un Fermer,
+  chaque impulsion, quelle que soit sa position (l'option est relue juste
+  avant chaque envoi : décochée au dernier moment, rien n'est envoyé). Pendant 30 s après un Fermer,
   l'Ouvrir de ce portail ou de cette porte de garage est refusé.
 - **Libres** : allumer une lumière, luminosité, couleur, ouvrir, fermer et
   positionner un volet roulant.

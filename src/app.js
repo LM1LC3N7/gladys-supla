@@ -15,7 +15,8 @@
 //     only when it surely did not leave: one more impulse could open the gate
 //     again). A Turn off is kept (in /data) and sent again by the next reads,
 //     3 times at most, until the channel reads off; a newer command of that
-//     channel that left cancels it. A Close of a garage door needs the gate
+//     channel answered 2xx by SUPLA cancels it. They use a signal of their
+//     own, cut only when the container stops (never by a new session). A Close of a garage door needs the gate
 //     option too (an up-and-over door moves on one impulse, whatever it is).
 //   - every other one is decided on a read of the channel made after the
 //     click (function, connection, state), checked again right before its
@@ -215,6 +216,10 @@ export class SuplaApp {
     this.guards = new Map();
     /** id -> time (mono) a Turn off of that channel last left */
     this.stopSent = new Map();
+    /** id -> time (mono) a Turn off of that channel last arrived (kept ones of /data: before this run) */
+    this.stopArrived = new Map();
+    /** The protective actions: cut only when the container stops (never by a new session). */
+    this.protectAbort = new AbortController();
     this.followUps = new Set();
     this.unconfirmed = new Set();
     this.note = undefined;
@@ -423,12 +428,18 @@ export class SuplaApp {
     this.connectSeq += 1;
     this.timers.clearTimeout(this.configTimer);
     this.configTimer = undefined;
+    // Saved by the user: a token is always tried once, even when the 16-bit
+    // mark of a refused one matches it (one chance in 65,536 for another token).
     if (!this.started) {
       this.started = true;
-      await this.start(raw);
+      await this.start(raw, { fresh: true });
       return;
     }
-    await this.applyConfig(raw);
+    if (this.blocked && !normalizeConfig(raw).error) {
+      await this.start(raw, { fresh: true });
+      return;
+    }
+    await this.applyConfig(raw, { fresh: true });
   }
 
   /**
@@ -436,7 +447,7 @@ export class SuplaApp {
    * option turned off takes effect at once, even during a read or a command);
    * another token starts again.
    */
-  async applyConfig(raw) {
+  async applyConfig(raw, { fresh = false } = {}) {
     const next = normalizeConfig(raw);
     if (sameConfig(next, this.config)) {
       this.raw = { ...(raw ?? {}) };
@@ -471,7 +482,7 @@ export class SuplaApp {
       return;
     }
     this.logger.info('SUPLA: configuration changed, starting again');
-    await this.start(raw);
+    await this.start(raw, { fresh });
   }
 
   /**
@@ -479,7 +490,7 @@ export class SuplaApp {
    * interval after the last read (this run, or /data after a restart), nor
    * during a pause; another token reads at once.
    */
-  async start(raw = {}) {
+  async start(raw = {}, { fresh = false } = {}) {
     this.stop();
     const generation = this.generation;
     this.raw = { ...(raw ?? {}) };
@@ -490,6 +501,11 @@ export class SuplaApp {
     const tokenChanged =
       c.token !== '' && this.lastToken !== undefined && this.lastToken !== c.token;
     if (c.token) this.lastToken = c.token;
+    if (fresh && c.token && this.memory.refused) {
+      // Saved by the user: tried once (a refusal again marks it again).
+      this.memory.refused = null;
+      this.saveSoon().catch(() => {});
+    }
     if (tokenChanged) {
       // Another token (maybe another account or server): nothing of the old one is kept.
       this.lastReadMono = -Infinity;
@@ -538,6 +554,7 @@ export class SuplaApp {
     this.reading = false;
     if (shutdown) {
       this.closed = true;
+      this.protectAbort.abort();
       this.timers.clearTimeout(this.configTimer);
       this.timers.clearTimeout(this.memoryTimer);
       this.memoryTimer = undefined;
@@ -724,7 +741,10 @@ export class SuplaApp {
   /** A channel list read: it replaces the last one (`leftAt`: when its request left). */
   takeChannels(list, leftAt) {
     const next = new Map();
-    for (const c of list.items) next.set(c.id, { ...c, readAt: this.mono(), leftAt });
+    for (const c of list.items) {
+      next.set(c.id, { ...c, readAt: this.mono(), leftAt });
+      this.seenOff(c, leftAt);
+    }
     this.channels = next;
     this.skipped = list.skipped;
     this.overflow = list.overflow;
@@ -1067,6 +1087,7 @@ export class SuplaApp {
 
   /** A Turn off kept in /data (sent again by the reads until the channel reads off). */
   keepStop(id) {
+    this.stopArrived.set(id, this.mono());
     this.memory.pendingStops[id] = { at: this.now(), resends: 0 };
     const entries = Object.entries(this.memory.pendingStops);
     if (entries.length > LIMITS.guards) {
@@ -1076,6 +1097,22 @@ export class SuplaApp {
       }
     }
     this.saveSoon().catch(() => {});
+  }
+
+  /** When the kept Turn off of a channel last arrived or left (mono): a read must leave after it. */
+  stopMark(id) {
+    return Math.max(this.stopArrived.get(id) ?? -Infinity, this.stopSent.get(id) ?? -Infinity);
+  }
+
+  /**
+   * Any read of a channel (list, command, follow-up, Test) that left after its
+   * kept Turn off and shows it off: done. Once seen off, a later "on" is a new
+   * movement (the SUPLA app, a switch), never targeted by a resend.
+   */
+  seenOff(channel, leftAt) {
+    const id = channel?.id;
+    if (!this.memory.pendingStops[id] || leftAt <= this.stopMark(id)) return;
+    if (channel.connected === true && channel.state?.on === false) this.dropStop(id);
   }
 
   dropStop(id) {
@@ -1105,15 +1142,18 @@ export class SuplaApp {
    * or a Stop is also tried again when it may have left without an answer
    * (both are harmless twice); a Close never is (one more impulse could open
    * the gate again).
+   * Its own client and signal (the configuration of the click), never cut by
+   * a new session (Test button, another token): only by the container stopping.
+   * `recheck()` runs right before each first byte (it may throw a Refusal).
    * @returns {Promise<{ ok: boolean, err?: Error, left: boolean, answered: boolean }>}
    */
-  async sendProtective(id, action, deadline, generation, attempts = 4) {
+  async sendProtective(id, action, deadline, { attempts = 4, recheck, config = this.config } = {}) {
     let lastErr;
     let everLeft = false;
     for (let attempt = 0; attempt < attempts; attempt += 1) {
-      if (!this.current(generation)) break;
+      if (this.closed) break;
       let left = false;
-      const client = this.sessionClient();
+      const client = this.newClient(this.protectAbort.signal, config);
       try {
         await client.execute(
           id,
@@ -1122,6 +1162,7 @@ export class SuplaApp {
           {
             timeout: Math.max(300, deadline - this.mono()),
             beforeSend: () => {
+              recheck?.();
               left = true;
               if (action === 'TURN_OFF') this.stopSent.set(id, this.mono());
             },
@@ -1129,6 +1170,7 @@ export class SuplaApp {
         );
         return { ok: true, left: true, answered: true };
       } catch (err) {
+        if (err instanceof Refusal) throw err;
         lastErr = err;
         everLeft ||= left;
         if (err?.answered && !pausing(err)) return { ok: false, err, left, answered: true };
@@ -1137,6 +1179,8 @@ export class SuplaApp {
         if (maybe && action === 'CLOSE') break;
         if (this.mono() + TIMINGS.protectRetry > deadline) break;
         await this.sleep(TIMINGS.protectRetry);
+      } finally {
+        client.close();
       }
     }
     return { ok: false, err: lastErr, left: everLeft, answered: false };
@@ -1145,10 +1189,16 @@ export class SuplaApp {
   /** A protective action: Turn off, Stop or Close (Close of a garage door needs the gate option). */
   async protect(id, key, action, received) {
     const deadline = received + TIMINGS.commandBudget;
-    const generation = this.generation;
     const c = this.config;
     if (c.error || !c.token) throw this.refusal('notConfigured');
     if (key === F.GARAGE_CLOSE && c.allowOpenGates !== true) throw this.refusal('gatesOff');
+    // The gate option of a garage door's Close, read again before each attempt.
+    const recheck =
+      key === F.GARAGE_CLOSE
+        ? () => {
+            if (this.config.allowOpenGates !== true) throw this.refusal('gatesOff');
+          }
+        : undefined;
     const state = this.channelCommand(id);
     // Newer than anything waiting for this channel: a command not sent yet is cancelled.
     state.epoch += 1;
@@ -1156,7 +1206,7 @@ export class SuplaApp {
     try {
       if (action === 'CLOSE') this.setCloseGuard(id);
       if (action === 'TURN_OFF') this.keepStop(id);
-      const r = await this.sendProtective(id, action, deadline, generation);
+      const r = await this.sendProtective(id, action, deadline, { recheck, config: c });
       if (r.ok) {
         this.unconfirmed.add(id);
         this.noteResult(T.result.sent(action));
@@ -1191,8 +1241,8 @@ export class SuplaApp {
   }
 
   /**
-   * The Turn offs kept, after a read of the list that left after their last
-   * send: read off, they are done; read on, sent again (3 times at most);
+   * The Turn offs kept, after a read of the list that left after their arrival
+   * and their last send: read off, they are done (`seenOff`); read on, sent again (3 times at most);
    * offline or unknown, they wait. Older than 10 min, they are dropped.
    */
   async resendStops(generation, leftAt) {
@@ -1205,11 +1255,8 @@ export class SuplaApp {
       }
       const c = this.channels.get(id);
       if (!c || c.connected !== true) continue;
-      if (leftAt <= (this.stopSent.get(id) ?? -Infinity)) continue;
-      if (c.state.on === false) {
-        this.dropStop(id);
-        continue;
-      }
+      // Only a read that left after the Turn off arrived and after its last send.
+      if (leftAt <= this.stopMark(id)) continue;
       if (c.state.on !== true) continue;
       if (stop.resends >= LIMITS.stopResends) {
         this.dropStop(id);
@@ -1221,13 +1268,9 @@ export class SuplaApp {
       const state = this.channelCommand(id);
       state.epoch += 1;
       // One attempt per read (the next read tries again).
-      const r = await this.sendProtective(
-        id,
-        'TURN_OFF',
-        this.mono() + TIMINGS.commandBudget,
-        generation,
-        1,
-      );
+      const r = await this.sendProtective(id, 'TURN_OFF', this.mono() + TIMINGS.commandBudget, {
+        attempts: 1,
+      });
       if (r.answered && !r.ok) this.dropStop(id);
       this.logger.info(
         `SUPLA: Turn off of channel ${id} sent again (${r.ok ? 'taken' : 'not taken'})`,
@@ -1253,6 +1296,7 @@ export class SuplaApp {
 
   /** A channel read again (command, follow-up): its values replace the old ones. */
   updateChannel(channel, leftAt) {
+    this.seenOff(channel, leftAt);
     const old = this.channels.get(channel.id);
     if (!old) return;
     this.channels.set(channel.id, { ...channel, name: old.name, readAt: this.mono(), leftAt });
@@ -1277,6 +1321,7 @@ export class SuplaApp {
     if (state.busy) throw this.refusal('busy');
     state.busy = true;
     let left = false;
+    let sentAt = Infinity;
     let plan;
     try {
       const client = this.sessionClient();
@@ -1310,8 +1355,7 @@ export class SuplaApp {
         this.check(id, plan, state, epoch);
         if (this.mono() > deadline - 100) throw this.refusal('tooLate');
         left = true;
-        // A newer command of this channel left: a Turn off kept is not sent again.
-        this.dropStop(id);
+        sentAt = this.mono();
       };
       try {
         await client.execute(id, plan.action, plan.params, {
@@ -1338,6 +1382,10 @@ export class SuplaApp {
         this.noteResult(T.result.nothingSent(plan.action, err));
         throw this.refusal('nothingSent', err);
       }
+      // A newer command of this channel taken by SUPLA (2xx): a Turn off kept
+      // that arrived and left before it is not sent again. A 4xx, a 429, a
+      // redirection or no answer keep it (in doubt, the stop goes).
+      if (this.stopMark(id) < sentAt) this.dropStop(id);
       this.unconfirmed.add(id);
       this.noteResult(T.result.sent(plan.action));
       this.followUp(id, plan.action, plan.wanted);
@@ -1379,7 +1427,6 @@ export class SuplaApp {
           if (!this.current(generation) || !channel) return;
           this.updateChannel(channel, leftAt);
           this.background(this.publishStates());
-          if (channel.connected === true && channel.state.on === false) this.dropStop(id);
           const noSensor =
             (action === 'OPEN' || action === 'CLOSE') && channel.state.closed === undefined;
           if (wanted === undefined || noSensor) {

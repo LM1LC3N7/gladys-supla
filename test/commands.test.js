@@ -10,11 +10,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryStore } from '../src/store.js';
 import { testClock } from './kit/clock.mjs';
-import { CH, channel } from './helpers/fakeSupla.js';
+import { CH, OTHER_TOKEN, channel } from './helpers/fakeSupla.js';
 import {
   ack,
   allCreated,
   created,
+  idle,
   online,
   statusText,
   until,
@@ -24,6 +25,48 @@ import {
 
 const actions = (ctx, id) => ctx.fake.actions.filter((a) => id === undefined || a.id === id);
 const PATCH = (ctx, id) => ctx.fake.patches(id).length;
+const kept = (ctx, id) => ctx.app.memory.pendingStops[String(id)];
+
+/**
+ * Runs `hook(action, id)` right before the first byte of each action (inside
+ * beforeSend, before the app's own checks): the moment a TLS handshake ends.
+ */
+function beforeFirstByte(ctx, hook) {
+  const make = ctx.app.newClient.bind(ctx.app);
+  ctx.app.newClient = (...args) => {
+    const c = make(...args);
+    const execute = c.execute;
+    c.execute = (id, action, params, o = {}) =>
+      execute(id, action, params, {
+        ...o,
+        beforeSend: () => {
+          hook(action, id);
+          o.beforeSend?.();
+        },
+      });
+    return c;
+  };
+  ctx.app.client?.close();
+  ctx.app.client = null;
+}
+
+/** A Turn off that never leaves (the network fails before its first byte). */
+const turnOffNeverLeaves = (ctx) =>
+  beforeFirstByte(ctx, (action) => {
+    if (action === 'TURN_OFF') throw new Error('network down');
+  });
+
+/** A list read that leaves now and answers 300 ms (real) later. */
+async function slowListRead(ctx) {
+  ctx.fake.latencyMs = (r) => (r.path === '/api/v3/channels' ? 300 : 0);
+  const n = ctx.fake.requests.filter((r) => r.path === '/api/v3/channels').length;
+  await ctx.clock.advance(60_000);
+  await waitFor(
+    () => ctx.fake.requests.filter((r) => r.path === '/api/v3/channels').length > n,
+    'the list read left',
+  );
+  await ctx.clock.advance(10);
+}
 
 test('the sensitive commands are off by default: refused, nothing read nor sent', async (t) => {
   const ctx = await online(t);
@@ -40,6 +83,8 @@ test('the sensitive commands are off by default: refused, nothing read nor sent'
     assert.match(JSON.stringify(res), text, key);
   }
   assert.equal(ctx.fake.requests.length, asked);
+  // A garage door Close refused at once: no close guard, no connection opened.
+  assert.equal(ctx.app.memory.closeGuards[String(CH.garage)], undefined);
 });
 
 test('the protective ones go with every option off: Turn off a relay, Close a gate, Stop a shutter', async (t) => {
@@ -236,7 +281,11 @@ test('Open a gate with its option; refused for 30 s after a Close of it', async 
   assert.equal(res.success, false);
   assert.match(JSON.stringify(res), /closed less than 30 s ago/);
   assert.equal(actions(ctx, CH.gate).length, 2);
-  await ctx.clock.advance(31_000);
+  await ctx.clock.advance(25_000);
+  const still = await ack(ctx, ctx.press(CH.gate, 'gate_open', 1));
+  assert.equal(still.success, false, 'still refused at 25 s');
+  assert.equal(actions(ctx, CH.gate).length, 2);
+  await ctx.clock.advance(6_000);
   assert.equal((await ack(ctx, ctx.press(CH.gate, 'gate_open', 1))).success, true);
 });
 
@@ -374,4 +423,212 @@ test('/data failing never blocks a protective action', async (t) => {
   assert.equal((await ack(ctx, ctx.press(CH.dimmer, 'power', 0))).success, true);
   store.hang = false;
   store.failSave = false;
+});
+
+test('a newer command answered 429, 4xx or a redirection never cancels the Turn off kept; a 2xx does', async (t) => {
+  const ctx = await online(t);
+  ctx.fake.replyFor = (r) => (r.method === 'PATCH' ? 'drop' : undefined);
+  await ack(ctx, ctx.press(CH.dimmer, 'power', 0));
+  assert.ok(kept(ctx, CH.dimmer));
+  let level = 70;
+  for (const answer of [
+    { status: 429, body: { status: 429, message: 'Too many' }, headers: { 'retry-after': '1' } },
+    { status: 400, body: { status: 400, message: 'no' } },
+    { status: 302, body: '', headers: { location: 'https://elsewhere.test/' } },
+  ]) {
+    ctx.fake.replyFor = (r) => (r.method === 'PATCH' ? answer : undefined);
+    ctx.app.pauseEnd = -Infinity;
+    const res = await ack(ctx, ctx.press(CH.dimmer, 'brightness', (level += 1)));
+    assert.equal(res.success, false, `${answer.status} ${JSON.stringify(res)}`);
+    assert.ok(kept(ctx, CH.dimmer), `kept after ${answer.status}`);
+  }
+  ctx.app.pauseEnd = -Infinity;
+  ctx.fake.replyFor = undefined;
+  assert.equal((await ack(ctx, ctx.press(CH.dimmer, 'brightness', 60))).success, true);
+  assert.equal(kept(ctx, CH.dimmer), undefined);
+});
+
+test('a Turn off arriving after a newer command left stays kept when that command is taken', async (t) => {
+  const ctx = await online(t);
+  turnOffNeverLeaves(ctx);
+  ctx.fake.latencyMs = (r) => (r.method === 'PATCH' ? 400 : 0);
+  const dim = ctx.press(CH.dimmer, 'brightness', 37);
+  await waitFor(() => ctx.fake.requests.some((r) => r.method === 'PATCH'), 'the command left');
+  await ctx.clock.advance(10);
+  const off = await ack(ctx, ctx.press(CH.dimmer, 'power', 0));
+  assert.equal(off.success, false);
+  assert.equal((await ack(ctx, dim, 0)).success, true);
+  assert.ok(kept(ctx, CH.dimmer), 'the Turn off arrived after the command left');
+});
+
+test('a list read that left before the Turn off arrived never drops it (read off)', async (t) => {
+  const ctx = await online(t);
+  ctx.fake.ch(CH.light).state.on = false;
+  turnOffNeverLeaves(ctx);
+  await slowListRead(ctx);
+  await ack(ctx, ctx.press(CH.light, 'power', 0));
+  await idle(ctx);
+  assert.ok(kept(ctx, CH.light), 'kept: that read left before it');
+  ctx.fake.latencyMs = 0;
+  await ctx.clock.advance(60_000);
+  await idle(ctx);
+  assert.equal(kept(ctx, CH.light), undefined, 'a later read shows it off');
+});
+
+test('a list read that left before the Turn off arrived never sends it again (read on)', async (t) => {
+  const ctx = await online(t);
+  ctx.fake.ch(CH.light).state.on = true;
+  let tries = 0;
+  beforeFirstByte(ctx, (action) => {
+    if (action !== 'TURN_OFF') return;
+    tries += 1;
+    throw new Error('network down');
+  });
+  await slowListRead(ctx);
+  await ack(ctx, ctx.press(CH.light, 'power', 0));
+  const first = tries;
+  await idle(ctx);
+  assert.equal(kept(ctx, CH.light).resends, 0);
+  assert.equal(tries, first, 'not sent again by an older read');
+});
+
+test('a follow-up read that left before the Turn off arrived never drops it', async (t) => {
+  const ctx = await online(t);
+  const light = ctx.fake.ch(CH.light);
+  light.state.on = false;
+  assert.equal((await ack(ctx, ctx.press(CH.light, 'power', 1))).success, true);
+  light.state.on = false; // not applied yet: the follow-up reads it off
+  turnOffNeverLeaves(ctx);
+  let seen = 0;
+  const seenOff = ctx.app.seenOff.bind(ctx.app);
+  ctx.app.seenOff = (c, leftAt) => {
+    if (c.id === String(CH.light)) seen += 1;
+    return seenOff(c, leftAt);
+  };
+  ctx.fake.latencyMs = (r) => (r.path === `/api/v3/channels/${CH.light}` ? 300 : 0);
+  const n = ctx.fake.requests.length;
+  await ctx.clock.advance(3000);
+  await waitFor(
+    () => ctx.fake.requests.slice(n).some((r) => r.path === `/api/v3/channels/${CH.light}`),
+    'the follow-up left',
+  );
+  await ctx.clock.advance(10);
+  await ack(ctx, ctx.press(CH.light, 'power', 0));
+  await waitFor(() => seen > 0, 'the follow-up answered');
+  assert.ok(kept(ctx, CH.light));
+});
+
+test('a Turn off kept, once read off, is never sent again when the SUPLA app turns the light on', async (t) => {
+  const ctx = await online(t);
+  const light = ctx.fake.ch(CH.light);
+  light.state.on = true;
+  ctx.fake.replyFor = (r) => (r.method === 'PATCH' ? 'drop' : undefined);
+  await ack(ctx, ctx.press(CH.light, 'power', 0));
+  ctx.fake.replyFor = undefined;
+  light.state.on = false; // applied after all
+  await until(ctx, () => !kept(ctx, CH.light), 'read off', { step: 1000 });
+  light.state.on = true; // the SUPLA app
+  const sent = PATCH(ctx, CH.light);
+  for (let i = 0; i < 3; i += 1) {
+    await ctx.clock.advance(61_000);
+    await idle(ctx);
+  }
+  assert.equal(PATCH(ctx, CH.light), sent);
+});
+
+test('an option turned off as the connection of the send comes up: nothing sent', async (t) => {
+  const ctx = await online(t, { config: { allow_relays: true } });
+  beforeFirstByte(ctx, (action) => {
+    if (action === 'TURN_ON') ctx.app.config = { ...ctx.app.config, allowRelays: false };
+  });
+  const res = await ack(ctx, ctx.press(CH.relay, 'power', 1));
+  assert.equal(res.success, false);
+  assert.match(JSON.stringify(res), /Turning a relay on is off/);
+  assert.equal(PATCH(ctx), 0);
+});
+
+test('a new session as the connection of the send comes up: nothing sent', async (t) => {
+  const ctx = await online(t);
+  ctx.fake.ch(CH.light).state.on = false;
+  beforeFirstByte(ctx, (action) => {
+    if (action === 'TURN_ON') ctx.app.generation += 1;
+  });
+  const res = await ack(ctx, ctx.press(CH.light, 'power', 1));
+  assert.equal(res.success, false);
+  assert.equal(PATCH(ctx), 0);
+});
+
+test('the gate option turned off as a garage door Close connects: nothing sent', async (t) => {
+  const ctx = await online(t, { config: { allow_open_gates: true } });
+  ctx.fake.ch(CH.garage).state.hi = false;
+  beforeFirstByte(ctx, (action) => {
+    if (action === 'CLOSE') ctx.app.config = { ...ctx.app.config, allowOpenGates: false };
+  });
+  const res = await ack(ctx, ctx.press(CH.garage, 'garage_close', 1));
+  assert.equal(res.success, false);
+  assert.match(JSON.stringify(res), /Gates and garage doors are off/);
+  assert.equal(PATCH(ctx), 0);
+});
+
+test('a garage door Close that may have left is never sent again (up-and-over door)', async (t) => {
+  const ctx = await online(t, { config: { allow_open_gates: true } });
+  ctx.fake.ch(CH.garage).state.hi = false;
+  ctx.fake.replyFor = (r) => (r.method === 'PATCH' ? 'drop' : undefined);
+  const res = await ack(ctx, ctx.press(CH.garage, 'garage_close', 1));
+  assert.equal(res.success, false);
+  assert.equal(PATCH(ctx, CH.garage), 1);
+});
+
+test('a Close in flight is not cut by a new session (another token saved)', async (t) => {
+  const ctx = await online(t);
+  ctx.fake.ch(CH.gate).state.hi = false;
+  ctx.fake.latencyMs = (r) => (r.method === 'PATCH' ? 400 : 0);
+  const close = ctx.press(CH.gate, 'gate_close', 1);
+  await waitFor(() => PATCH(ctx, CH.gate) === 1, 'the Close left');
+  await within(ctx.gladys.fake.configUpdated({ ...ctx.raw, token: OTHER_TOKEN }), 'saved');
+  const res = await ack(ctx, close, 0);
+  assert.equal(res.success, true);
+  assert.equal(PATCH(ctx, CH.gate), 1);
+});
+
+test('the quota nearly used alone refuses a command: nothing sent', async (t) => {
+  const ctx = await online(t);
+  ctx.fake.ch(CH.light).state.on = false;
+  ctx.app.quota = { limit: 1000, remaining: 3, at: ctx.clock.monotonic() };
+  ctx.app.quotaEnd = ctx.clock.monotonic() + 600_000;
+  const asked = ctx.fake.requests.length;
+  const res = await ack(ctx, ctx.press(CH.light, 'power', 1));
+  assert.equal(res.success, false);
+  assert.match(JSON.stringify(res), /quota/i);
+  assert.equal(ctx.fake.requests.length, asked);
+});
+
+test('a refused token alone refuses a command: nothing sent', async (t) => {
+  const ctx = await online(t);
+  ctx.fake.ch(CH.light).state.on = false;
+  ctx.app.blocked = true;
+  const asked = ctx.fake.requests.length;
+  const res = await ack(ctx, ctx.press(CH.light, 'power', 1));
+  assert.equal(res.success, false);
+  assert.match(JSON.stringify(res), /refused the token/);
+  assert.equal(ctx.fake.requests.length, asked);
+});
+
+test('a 401 JSON on a command refuses neither the token nor the reads', async (t) => {
+  const ctx = await online(t);
+  ctx.fake.ch(CH.light).state.on = false;
+  ctx.fake.replyFor = (r) =>
+    r.method === 'PATCH'
+      ? { status: 401, body: { error: 'invalid_grant', error_description: 'expired' } }
+      : undefined;
+  const res = await ack(ctx, ctx.press(CH.light, 'power', 1));
+  assert.equal(res.success, false);
+  assert.equal(ctx.app.blocked, false);
+  assert.equal(ctx.app.memory.refused, null);
+  ctx.fake.replyFor = undefined;
+  const reads = ctx.fake.requests.filter((r) => r.path === '/api/v3/channels').length;
+  await ctx.clock.advance(61_000);
+  await idle(ctx);
+  assert.ok(ctx.fake.requests.filter((r) => r.path === '/api/v3/channels').length > reads);
+  assert.equal(ctx.app.online, true);
 });

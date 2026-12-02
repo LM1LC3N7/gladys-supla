@@ -22,7 +22,7 @@ export const DEFAULT_CONFIG = {
 /** The whole token: letters, digits, `-`, `_`, then a dot and base64 (standard or URL). */
 export const TOKEN = /^[A-Za-z0-9_-]{16,200}\.[A-Za-z0-9+/_-]{8,400}={0,2}$/;
 
-/** A host name (letters, digits, dots, dashes) or an IPv4 address; never anything else. */
+/** A host name (letters, digits, dots, dashes); never anything else (IP addresses refused below). */
 const HOST =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
@@ -37,7 +37,7 @@ const bounded = (raw, { min, max, default: fallback }) => {
 
 /**
  * The server a token was issued by: `{ url, hostname, port }`, or `{ error }`.
- * HTTPS only, no user, no query, no path beyond `/`.
+ * HTTPS only, no user, no query, no path beyond `/`, a public host name (no IP, no localhost).
  */
 export function serverOf(token) {
   const dot = token.lastIndexOf('.');
@@ -62,6 +62,13 @@ export function serverOf(token) {
   if (url.username || url.password || url.search || url.hash) return { error: 'bad-server' };
   if (url.pathname !== '/' && url.pathname !== '') return { error: 'bad-server' };
   if (!HOST.test(url.hostname)) return { error: 'bad-server' };
+  // A public name only: no IP address (2130706433 and 0 become IPv4 in URL),
+  // no single label, no localhost (no public authority signs them).
+  const labels = url.hostname.split('.');
+  const top = labels[labels.length - 1];
+  if (labels.length < 2 || !/[a-z]/.test(top) || top === 'localhost') {
+    return { error: 'bad-server' };
+  }
   const port = url.port === '' ? 443 : Number(url.port);
   return { url: url.origin, hostname: url.hostname, port };
 }

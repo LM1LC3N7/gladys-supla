@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import {
   SuplaError,
   channelOf,
+  cleanReason,
   colorOf,
   createApi,
   parseAnswer,
@@ -171,4 +172,37 @@ test('quotaOf and parseAnswer read SUPLA headers only against its own Date', () 
   assert.equal(quotaOf({ date }), undefined);
   assert.equal(quotaOf({ 'x-ratelimit-remaining': '5' }).resetIn, undefined);
   assert.throws(() => parseAnswer({ status: 503, headers: {}, body: '' }), SuplaError);
+});
+
+test('an error text of SUPLA never repeats the token, even a short secret the pattern misses', async () => {
+  const secret = 'abcdEFGH1234-_xy'; // 16 characters: accepted by TOKEN, missed by {20,}
+  const token = `${secret}.aHR0cHM6Ly9zdnIxLnN1cGxhLm9yZw==`;
+  const out = cleanReason(`bad token ${token} and ${secret} again`, [token, secret]);
+  assert.equal(out.includes(secret), false, out);
+  assert.equal(out.includes(secret.slice(0, 12)), false, out);
+  assert.throws(
+    () =>
+      parseAnswer(
+        { status: 400, headers: {}, body: JSON.stringify({ message: `echo ${token}` }) },
+        { secrets: [token] },
+      ),
+    (err) => !err.message.includes(secret) && !err.message.includes(token),
+  );
+  // The client hands both the token and its secret alone.
+  const api = createApi({
+    token,
+    origin: { host: 'svr1.supla.org', port: 443 },
+    request: async () => ({
+      status: 400,
+      headers: {},
+      body: JSON.stringify({ message: `no ${secret} here` }),
+    }),
+  });
+  await assert.rejects(api.execute('4', 'TURN_OFF'), (err) => !err.message.includes(secret));
+});
+
+test('an error text of SUPLA never repeats a token-like run it was not given (another token)', () => {
+  const other = 'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MA';
+  const out = cleanReason(`refresh ${other} expired`, ['unrelated-secret']);
+  assert.equal(out.includes(other), false, out);
 });

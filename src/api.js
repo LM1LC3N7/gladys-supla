@@ -420,7 +420,8 @@ export function createApi({ token, origin, signal, request, onQuota }) {
     const answer = await send({ origin, method, path, token, signal, agent, ...options });
     const quota = quotaOf(answer.headers);
     if (quota) onQuota?.(quota);
-    const json = parseAnswer(answer, { secrets: [token] });
+    // The whole token and its secret alone (a short one escapes the pattern of cleanReason).
+    const json = parseAnswer(answer, { secrets: [token, token?.split('.')[0]] });
     return { json, status: answer.status, date: serverTime(answer.headers) };
   };
   return {

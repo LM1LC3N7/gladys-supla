@@ -16,8 +16,9 @@ simulated server.
    (execute actions)** for the commands.
 2. Copy the whole token: its second part (after the dot) is the address of
    your SUPLA Cloud. Gladys sends the token only to that server, in HTTPS, with
-   a valid certificate (a self-hosted SUPLA Cloud with a self-signed
-   certificate is not supported yet).
+   a valid certificate and a public domain name (a self-hosted SUPLA Cloud
+   with a self-signed certificate, an IP address or `localhost` is not
+   supported).
 3. Paste it in the configuration of the integration, save, then add the
    devices from the Discovery.
 
@@ -45,20 +46,28 @@ growing, kept across restarts).
 ## Commands and options
 
 - **Never blocked**: turning a light or a relay off, stopping a shutter,
-  closing a gate. They are refused only when the integration has no valid
-  token, or when SUPLA Cloud answers an error (the action is not possible on
-  that channel, or the token lacks the "execute actions" scope). No option,
-  pause, quota, refused token, offline channel, read or other command in
-  progress holds them. A Turn off is kept until a read shows the channel off:
-  while it reads on, the next reads send it again (3 times at most, 10 min at
-  most); a newer command of that channel that left cancels it.
+  closing a gate. They are refused only in these cases: the integration has no
+  valid token; SUPLA Cloud answers an error (the action is not possible on
+  that channel, or the token lacks the "execute actions" scope); the network
+  does not let it leave within 3.5 s ("nothing sent"; a Turn off is then
+  kept, see below). No option, pause, quota, refused token, offline channel,
+  read, other command in progress, Test button nor new token saved holds them
+  or cuts them in flight. A Turn off is kept until a read, left after it,
+  shows the channel off: while it reads on, the next reads send it again (3
+  times at most, 10 min at most). A newer command of that channel cancels it
+  only when SUPLA Cloud takes it (2xx); refused (4xx, 429) or unanswered, the
+  Turn off stays kept. Once the channel reads off, it is never sent again: a
+  light turned on next by the SUPLA app or a switch is not targeted. Limit: a
+  light turned on by the SUPLA app before any read shows it off (the read at
+  3 s missed, channel offline) is turned off again.
   A Close is never sent twice by itself: one more impulse could open the gate
   again.
 - **Behind an option, off by default**: turning a relay on (_Allow turning
   relays on_), opening a gate or a garage door (_Allow opening gates and garage
   doors_), opening a door lock (_Allow opening door locks_). Closing a garage
   door needs the gate option too: an up-and-over door moves on each impulse,
-  whatever its position. For 30 s after a Close, the Open of that gate or
+  whatever its position (the option is read again right before each send:
+  turned off at the last moment, nothing is sent). For 30 s after a Close, the Open of that gate or
   garage door is refused.
 - **Free**: turning a light on, brightness, color, opening, closing and
   positioning a roller shutter.

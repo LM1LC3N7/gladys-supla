@@ -38,6 +38,16 @@ test('a token without a readable HTTPS server is refused, never sent', () => {
     [tok('https://svr1.supla.org/other'), 'bad-server'],
     [tok('not a url at all'), 'bad-server'],
     [tok('https://evil_host.org'), 'bad-server'],
+    // IP addresses and local names: no public authority signs them.
+    [tok('https://127.0.0.1'), 'bad-server'],
+    [tok('https://10.0.0.5:8443'), 'bad-server'],
+    [tok('https://169.254.169.254'), 'bad-server'],
+    [tok('https://0'), 'bad-server'],
+    [tok('https://2130706433'), 'bad-server'],
+    [tok('https://[::1]'), 'bad-server'],
+    [tok('https://localhost'), 'bad-server'],
+    [tok('https://supla.localhost'), 'bad-server'],
+    [tok('https://supla'), 'bad-server'],
   ]) {
     const c = normalizeConfig({ token });
     assert.equal(c.error, error, token);

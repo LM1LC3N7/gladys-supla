@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { memoryStore, tokenMark } from '../src/store.js';
+import { memoryStore, normalizeMemory, tokenMark } from '../src/store.js';
 import { testClock } from './kit/clock.mjs';
 import { CH, OTHER_TOKEN, SECRET_PART, TOKEN } from './helpers/fakeSupla.js';
 import { idle, online, pause, setup, stateOf, statusText, until, within } from './helpers/setup.js';
@@ -205,4 +205,42 @@ test('a reconnection never sends values read too long ago again', async (t) => {
     'reconnection',
   );
   assert.equal(ctx.gladys.fake.states.length, before);
+});
+
+test('a kept Turn off dated in the future (clock moved back) is dropped from /data', () => {
+  const now = Date.UTC(2026, 0, 1);
+  const m = normalizeMemory(
+    { pendingStops: { 4: { at: now + 60_000, resends: 0 }, 5: { at: now - 1000, resends: 1 } } },
+    now,
+  );
+  assert.deepEqual(m.pendingStops, { 5: { at: now - 1000, resends: 1 } });
+});
+
+test('a token saved by the user is tried once even when the mark of a refused one matches', async (t) => {
+  const clock = testClock();
+  const salt = '0123456789abcdef';
+  const ctx = await setup(t, {
+    clock,
+    memory: { refused: { salt, mark: tokenMark(salt, TOKEN) } },
+  });
+  await ctx.clock.advance(120_000);
+  await pause(200);
+  assert.equal(ctx.fake.requests.length, 0);
+  assert.equal(ctx.app.blocked, true);
+  await within(ctx.gladys.fake.configUpdated({ ...ctx.raw }), 'saved');
+  await until(ctx, () => ctx.app.online, 'online', { step: 1000 });
+  assert.equal(ctx.app.blocked, false);
+  assert.equal(ctx.store.data.refused, null);
+});
+
+test('another token read at a reconnection (no save) clears the refusal kept in /data', async (t) => {
+  const ctx = await online(t);
+  ctx.app.refuseToken(TOKEN);
+  assert.ok(ctx.app.memory.refused);
+  await within(
+    ctx.app.connectedWith(async () => ({ ...ctx.raw, token: OTHER_TOKEN })),
+    'reconnected',
+  );
+  assert.equal(ctx.app.memory.refused, null);
+  await until(ctx, () => ctx.app.online, 'online', { step: 1000 });
 });

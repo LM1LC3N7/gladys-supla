@@ -30,8 +30,10 @@ Handoff document: what is done, what was decided, what comes next.
 server address>` (seen in the wiki example `aHR0cHM6Ly9zdnIzLnN1cGxhLm9yZw==`
   = `https://svr3.supla.org`). The address is read from the token: HTTPS
   only, no user, no query, no path, a plain host name; the token goes to that
-  server only. Not documented as a rule by SUPLA: **to check with a real
-  token**. Self-signed certificates (self-hosted) are not supported in v1.
+  server only, and only to a public host name: an IP address (also
+  `2130706433`, `0`), a single label or `localhost` is refused (`bad-server`:
+  no public authority signs them; review r1). Not documented as a rule by
+  SUPLA: **to check with a real token**. Self-signed certificates (self-hosted) are not supported in v1.
 - **Routes**: `GET /api/v3/channels?hasFunction=true&include=state,connected`
   (one request per read, never paged by SUPLA, 4 MB at most, 500 channels
   kept), `GET /api/v3/channels/<id>?include=state,connected` (commands,
@@ -41,7 +43,9 @@ server address>` (seen in the wiki example `aHR0cHM6Ly9zdnIzLnN1cGxhLm9yZw==`
   `{ message }`) on the channel list. A 401 without JSON (a proxy), a 403
   (scope missing: doubling from the interval up to 1 h, status says so) and
   any 401/403 on a command never refuse the token. 16-bit salted mark in
-  /data, lifted by the Test button and at once by another token saved.
+  /data, lifted by the Test button and at once by another token saved. A
+  token saved by the user (configUpdated) is always tried once, even when the
+  mark matches (one chance in 65,536 for another token; review r1).
 - **Quota**: `X-RateLimit-Limit/-Remaining/-Reset` (reset = Unix time,
   read against the Date of SUPLA), as the `apiRateLimit.status` of the user
   in the OpenAPI; **header names not confirmed** by the description (to check
@@ -69,10 +73,13 @@ server address>` (seen in the wiki example `aHR0cHM6Ly9zdnIzLnN1cGxhLm9yZw==`
   changed in SUPLA makes the commands refuse ("function changed": Scan and
   recreate); the Discovery shows the new kind.
 - **Protective actions, never blocked**: Turn off (lights and relays), Stop
-  (shutter), Close (gate). Independent of options, pause, quota, refused token
+  (shutter), Close (gate). Errors in the texts of SUPLA are cleaned of the
+  token and of its secret alone. Independent of options, pause, quota, refused token
   mark, offline channel, the read loop and other commands; refused only
   without a valid token in the configuration or when SUPLA answers an error.
-  They leave at once (no read first), on a connection of their own, tried
+  They leave at once (no read first), on a connection and an abort signal
+  of their own (cut only when the container stops, never by the Test button
+  nor another token saved; review r1), tried
   again 250 ms apart (4 attempts at most) within 3.5 s while they did not
   reach SUPLA. Turn off and Stop also when they may have left (harmless
   twice); **Close never** once it may have left (one more impulse on a gate
@@ -80,12 +87,20 @@ server address>` (seen in the wiki example `aHR0cHM6Ly9zdnIzLnN1cGxhLm9yZw==`
   channel's epoch: a command of that channel not sent yet is refused.
 - **Turn off kept** (lights and relays, "état" stop): in /data before sending
   (never waited for), sent again by the reads of the list that left after
-  its last send while the channel reads on (one attempt per read, 3 at
-  most, 10 min at most), dropped when read off, when SUPLA refuses it (4xx),
-  or when a newer command of that channel leaves (its `beforeSend`). After a
-  restart, it waits for the configuration (the token is only in Gladys) then
-  the first read. Known limit: a light turned on by the SUPLA app between the
-  Turn off and the next read (60 s) is turned off again.
+  its arrival (monotonic) and its last send while the channel reads on (one
+  attempt per read, 3 at most, 10 min at most). Dropped when any read
+  (list, command, follow-up, Test) that left after it shows it off, when
+  SUPLA refuses it (4xx), or when a newer command of that channel is answered
+  2xx by SUPLA and had left after the Turn off arrived and left; a 4xx, a 429,
+  a redirection or no answer of that command keep it (fiche: in doubt, the
+  stop goes; review r1). After a restart, it waits for the configuration (the
+  token is only in Gladys) then the first read.
+  Fiche rule "the resend does not target a movement the app started next":
+  applied as far as it can be seen (once read off, never sent again). **Open
+  question for Louis**: SUPLA gives no time of the last change, so a light
+  turned on by the SUPLA app before any read shows it off (follow-up at 3 s
+  failed, channel offline) cannot be told from a Turn off never applied; kept
+  as the protective side (turned off again, 3 times at most, within 10 min).
 - **Sensitive, off by default**: relay Turn on (`allow_relays`), gate and
   garage door Open (`allow_open_gates`), door/gateway lock Open
   (`allow_open_doors`), read on the configuration of the moment, again in
@@ -113,7 +128,8 @@ server address>` (seen in the wiki example `aHR0cHM6Ly9zdnIzLnN1cGxhLm9yZw==`
   color 0..0xFFFFFF, position 0..100 → `SHUT_PARTIALLY` with `percentage`
   = % shut (the wiki says "how much to shut": **to check**).
 - **Categories**: `lighting`, `security`. No `keywords`, no `countries`.
-- **Mutants**: 29 in `scripts/mutants.mjs`, all killed (2026-12-02).
+- **Mutants**: 51 in `scripts/mutants.mjs` (29, plus the 7 guards found
+  surviving by review r1 and the guards of its fixes), all killed.
 - **CI**: `timeout-minutes` added to the jobs of `.github/workflows/ci.yml`
   (as gladys-digitalocean).
 
