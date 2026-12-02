@@ -151,6 +151,7 @@ export function normalizeMemory(raw, now) {
       p.resends <= LIMITS.stopResends
     ) {
       out.pendingStops[id] = { at: p.at, resends: p.resends };
+      if (p.acked === true) out.pendingStops[id].acked = true;
     }
   }
   return out;

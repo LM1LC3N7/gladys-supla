@@ -10,6 +10,15 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+### Changed
+
+- A Turn off answered 2xx by SUPLA Cloud is never sent again by itself: when
+  a later read shows the channel on, it was turned on again by someone else
+  (SUPLA app, switch); the integration accepts it, forgets that Turn off and
+  says so once in its status and log. A Turn off without a 2xx (not sent,
+  429, 5xx, network, no answer) is still kept and sent again (3 times at
+  most).
+
 ## [0.1.1] - 2026-12-02
 
 ### Added

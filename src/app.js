@@ -218,6 +218,8 @@ export class SuplaApp {
     this.stopSent = new Map();
     /** id -> time (mono) a Turn off of that channel last arrived (kept ones of /data: before this run) */
     this.stopArrived = new Map();
+    /** id -> time (mono) SUPLA last answered 2xx to the kept Turn off of that channel */
+    this.stopAcked = new Map();
     /** The protective actions: cut only when the container stops (never by a new session). */
     this.protectAbort = new AbortController();
     this.followUps = new Set();
@@ -1085,10 +1087,14 @@ export class SuplaApp {
 
   // --- Protective actions ------------------------------------------------------------
 
-  /** A Turn off kept in /data (sent again by the reads until the channel reads off). */
+  /**
+   * A Turn off kept in /data (sent again by the reads until the channel reads
+   * off, while SUPLA has not answered it 2xx). Returns the kept entry.
+   */
   keepStop(id) {
     this.stopArrived.set(id, this.mono());
-    this.memory.pendingStops[id] = { at: this.now(), resends: 0 };
+    const stop = { at: this.now(), resends: 0 };
+    this.memory.pendingStops[id] = stop;
     const entries = Object.entries(this.memory.pendingStops);
     if (entries.length > LIMITS.guards) {
       entries.sort((a, b) => a[1].at - b[1].at);
@@ -1096,6 +1102,20 @@ export class SuplaApp {
         delete this.memory.pendingStops[old];
       }
     }
+    this.saveSoon().catch(() => {});
+    return stop;
+  }
+
+  /**
+   * SUPLA answered 2xx to that kept Turn off (marked on its own entry: a newer
+   * Turn off of the channel has its own, never marked by this one): it is never
+   * sent again by itself (decision of Louis, 2026-12-02). A later read showing
+   * the channel on is a turning on by someone else, accepted.
+   */
+  ackStop(id, stop) {
+    if (!stop || stop.acked) return;
+    stop.acked = true;
+    this.stopAcked.set(id, this.mono());
     this.saveSoon().catch(() => {});
   }
 
@@ -1205,9 +1225,10 @@ export class SuplaApp {
     state.stopping += 1;
     try {
       if (action === 'CLOSE') this.setCloseGuard(id);
-      if (action === 'TURN_OFF') this.keepStop(id);
+      const stop = action === 'TURN_OFF' ? this.keepStop(id) : undefined;
       const r = await this.sendProtective(id, action, deadline, { recheck, config: c });
       if (r.ok) {
+        this.ackStop(id, stop);
         this.unconfirmed.add(id);
         this.noteResult(T.result.sent(action));
         this.followUp(id, action, PROTECT_WANTED[action]);
@@ -1242,7 +1263,8 @@ export class SuplaApp {
 
   /**
    * The Turn offs kept, after a read of the list that left after their arrival
-   * and their last send: read off, they are done (`seenOff`); read on, sent again (3 times at most);
+   * and their last send: read off, they are done (`seenOff`); read on, sent again (3 times at most)
+   * unless SUPLA answered one 2xx (then turned on by someone else: accepted, dropped);
    * offline or unknown, they wait. Older than 10 min, they are dropped.
    */
   async resendStops(generation, leftAt) {
@@ -1258,6 +1280,17 @@ export class SuplaApp {
       // Only a read that left after the Turn off arrived and after its last send.
       if (leftAt <= this.stopMark(id)) continue;
       if (c.state.on !== true) continue;
+      if (stop.acked) {
+        // Taken by SUPLA (2xx), read on by a read that left after that answer:
+        // turned on again by someone else (app, switch). Accepted, never sent again.
+        if (leftAt <= (this.stopAcked.get(id) ?? -Infinity)) continue;
+        this.dropStop(id);
+        this.noteResult(T.result.onAgain);
+        this.logger.info(
+          `SUPLA: channel ${id} reads on after its Turn off was taken: turned on again elsewhere, not sent again`,
+        );
+        continue;
+      }
       if (stop.resends >= LIMITS.stopResends) {
         this.dropStop(id);
         this.noteResult(T.result.notApplied('TURN_OFF'));
@@ -1271,6 +1304,7 @@ export class SuplaApp {
       const r = await this.sendProtective(id, 'TURN_OFF', this.mono() + TIMINGS.commandBudget, {
         attempts: 1,
       });
+      if (r.ok) this.ackStop(id, stop);
       if (r.answered && !r.ok) this.dropStop(id);
       this.logger.info(
         `SUPLA: Turn off of channel ${id} sent again (${r.ok ? 'taken' : 'not taken'})`,

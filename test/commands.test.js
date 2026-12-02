@@ -536,6 +536,124 @@ test('a Turn off kept, once read off, is never sent again when the SUPLA app tur
   assert.equal(PATCH(ctx, CH.light), sent);
 });
 
+/** PATCH answered 202 without being applied (the light stays as it reads). */
+const takenNotApplied = (r) => (r.method === 'PATCH' ? { status: 202, body: '' } : undefined);
+
+test('a Turn off taken (2xx) is never sent again: read on next, a turning on by someone else is accepted once', async (t) => {
+  const ctx = await online(t);
+  const light = ctx.fake.ch(CH.light);
+  light.state.on = true;
+  ctx.fake.replyFor = takenNotApplied; // or the SUPLA app turns it on before any read
+  const res = await ack(ctx, ctx.press(CH.light, 'power', 0));
+  assert.equal(res.success, true);
+  assert.equal(kept(ctx, CH.light).acked, true);
+  const sent = PATCH(ctx, CH.light);
+  await until(ctx, () => !kept(ctx, CH.light), 'accepted', { step: 1000 });
+  for (let i = 0; i < 4; i += 1) {
+    await ctx.clock.advance(61_000);
+    await idle(ctx);
+  }
+  assert.equal(PATCH(ctx, CH.light), sent, 'never sent again');
+  assert.match(
+    statusText(ctx),
+    /reads on again \(turned on by the SUPLA app or a switch\?\): accepted, not sent again/,
+  );
+  assert.equal(ctx.logs.filter((l) => /turned on again elsewhere/.test(l)).length, 1, 'said once');
+  assert.ok(!ctx.store.data.pendingStops[String(CH.light)]);
+});
+
+test('a Turn off sent again and taken (2xx) is not sent a third time when it reads on', async (t) => {
+  const ctx = await online(t);
+  const light = ctx.fake.ch(CH.light);
+  light.state.on = true;
+  ctx.fake.replyFor = (r) => (r.method === 'PATCH' ? 'drop' : undefined);
+  await ack(ctx, ctx.press(CH.light, 'power', 0));
+  const first = PATCH(ctx, CH.light);
+  ctx.fake.replyFor = takenNotApplied;
+  await until(ctx, () => PATCH(ctx, CH.light) === first + 1, 'sent again', { step: 5000 });
+  await until(ctx, () => !kept(ctx, CH.light), 'accepted', { step: 5000 });
+  await ctx.clock.advance(600_000);
+  await idle(ctx);
+  assert.equal(PATCH(ctx, CH.light), first + 1);
+});
+
+test('a Turn off without a 2xx (5xx, 429) stays kept and is sent again while it reads on', async (t) => {
+  for (const status of [503, 429]) {
+    const ctx = await online(t);
+    const light = ctx.fake.ch(CH.light);
+    light.state.on = true;
+    ctx.fake.replyFor = (r) =>
+      r.method === 'PATCH'
+        ? { status, headers: { 'retry-after': '1' }, body: { status, message: 'busy' } }
+        : undefined;
+    await ack(ctx, ctx.press(CH.light, 'power', 0));
+    assert.ok(kept(ctx, CH.light), `kept after ${status}`);
+    assert.notEqual(kept(ctx, CH.light).acked, true);
+    ctx.fake.replyFor = undefined;
+    await until(ctx, () => actions(ctx, CH.light).length === 1, `sent again after ${status}`, {
+      step: 5000,
+      timeout: 8000,
+    });
+  }
+});
+
+test('a read that left before the 2xx of the Turn off never accepts it as turned on elsewhere', async (t) => {
+  const ctx = await online(t);
+  const light = ctx.fake.ch(CH.light);
+  light.state.on = true;
+  ctx.fake.replyFor = takenNotApplied;
+  ctx.fake.latencyMs = (r) =>
+    r.method === 'PATCH' ? 200 : r.path === '/api/v3/channels' ? 500 : 0;
+  const press = ctx.press(CH.light, 'power', 0);
+  await waitFor(() => ctx.fake.patches(CH.light).length > 0, 'the Turn off left');
+  const n = ctx.fake.requests.filter((r) => r.path === '/api/v3/channels').length;
+  await ctx.clock.advance(60_000);
+  await waitFor(
+    () => ctx.fake.requests.filter((r) => r.path === '/api/v3/channels').length > n,
+    'the list read left',
+  );
+  assert.equal((await ack(ctx, press)).success, true);
+  await idle(ctx);
+  assert.ok(kept(ctx, CH.light), 'that read left before the answer: not decided on');
+  ctx.fake.latencyMs = 0;
+  await ctx.clock.advance(60_000);
+  await idle(ctx);
+  assert.equal(kept(ctx, CH.light), undefined);
+});
+
+test('a Turn off taken (2xx) and kept in /data is not sent after a restart when it reads on', async (t) => {
+  const clock = testClock();
+  const ctx = await online(t, {
+    clock,
+    memory: {
+      pendingStops: { [CH.dimmer]: { at: clock.now() - 5000, resends: 0, acked: true } },
+    },
+  });
+  await until(ctx, () => !kept(ctx, CH.dimmer), 'accepted', { step: 1000 });
+  assert.equal(actions(ctx, CH.dimmer).length, 0);
+});
+
+test('the 2xx of an older Turn off never marks a newer one not answered', async (t) => {
+  const ctx = await online(t);
+  const light = ctx.fake.ch(CH.light);
+  light.state.on = true;
+  let n = 0;
+  ctx.fake.latencyMs = (r) => {
+    if (r.method !== 'PATCH') return 0;
+    r.nth = ++n;
+    return r.nth === 1 ? 300 : 0;
+  };
+  ctx.fake.replyFor = (r) =>
+    r.method !== 'PATCH' ? undefined : r.nth === 1 ? { status: 202, body: '' } : 'drop';
+  const older = ctx.press(CH.light, 'power', 0);
+  await waitFor(() => n === 1, 'the older left');
+  const newer = ctx.press(CH.light, 'power', 0);
+  await ack(ctx, older);
+  await ack(ctx, newer);
+  assert.ok(kept(ctx, CH.light));
+  assert.notEqual(kept(ctx, CH.light).acked, true);
+});
+
 test('an option turned off as the connection of the send comes up: nothing sent', async (t) => {
   const ctx = await online(t, { config: { allow_relays: true } });
   beforeFirstByte(ctx, (action) => {

@@ -53,15 +53,19 @@ lectures en pause (1 min à 6 h, croissante, gardée après un redémarrage).
   ne permet pas de l'envoyer en 3,5 s (« rien envoyé » ; un Éteindre est alors
   gardé, voir plus bas). Aucune option, pause, quota, jeton refusé, canal hors
   ligne, lecture, autre commande en cours, bouton Tester ni nouveau jeton
-  enregistré ne les retient ni ne les coupe en vol. Un Éteindre est gardé
+  enregistré ne les retient ni ne les coupe en vol. Un Éteindre que SUPLA
+  Cloud n'a pas pris (pas parti, 429, 5xx, réseau, sans réponse) est gardé
   jusqu'à ce qu'une lecture, partie après lui, montre le canal éteint : tant
   qu'il se lit allumé, les lectures suivantes le renvoient (3 fois au plus,
-  10 min au plus). Une commande plus récente de ce canal l'annule seulement si
-  SUPLA Cloud l'accepte (2xx) ; refusée (4xx, 429) ou sans réponse, l'Éteindre
-  reste gardé. Une fois le canal lu éteint, il n'est plus renvoyé : un
-  allumage ensuite par l'appli SUPLA ou un interrupteur n'est pas visé. Limite :
-  une lampe rallumée par l'appli SUPLA avant toute lecture qui la montre
-  éteinte (relecture à 3 s manquée, canal hors ligne) est éteinte de nouveau.
+  10 min au plus). Un Éteindre pris par SUPLA Cloud (2xx) n'est plus jamais
+  renvoyé de lui-même : si une lecture ensuite montre le canal allumé, c'est
+  un rallumage par quelqu'un d'autre (appli SUPLA, interrupteur) ;
+  l'intégration l'accepte, oublie cet Éteindre et le dit une fois dans son
+  statut et son journal. Une commande plus récente de ce canal annule un
+  Éteindre gardé seulement si SUPLA Cloud l'accepte (2xx) ; refusée (4xx, 429)
+  ou sans réponse, l'Éteindre reste gardé. Une fois le canal lu éteint, il
+  n'est plus renvoyé : un allumage ensuite par l'appli SUPLA ou un
+  interrupteur n'est pas visé.
   Un Fermer n'est jamais renvoyé de lui-même : une impulsion de plus pourrait
   rouvrir le portail.
 - **Derrière une option, désactivée par défaut** : allumer un relais

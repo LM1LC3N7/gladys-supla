@@ -96,11 +96,17 @@ server address>` (seen in the wiki example `aHR0cHM6Ly9zdnIzLnN1cGxhLm9yZw==`
   stop goes; review r1). After a restart, it waits for the configuration (the
   token is only in Gladys) then the first read.
   Fiche rule "the resend does not target a movement the app started next":
-  applied as far as it can be seen (once read off, never sent again). **Open
-  question for Louis**: SUPLA gives no time of the last change, so a light
-  turned on by the SUPLA app before any read shows it off (follow-up at 3 s
-  failed, channel offline) cannot be told from a Turn off never applied; kept
-  as the protective side (turned off again, 3 times at most, within 10 min).
+  once read off, never sent again.
+- **A Turn off taken is never sent again (decision of Louis, 2026-12-02)**:
+  SUPLA gives no time of the last change, so a light turned on by the SUPLA
+  app before any read shows it off cannot be told from a Turn off taken but
+  not applied. Louis chose not to send again: a Turn off answered 2xx by
+  SUPLA (first send or a resend) is marked `acked` in /data; a list read that
+  left after that answer and shows the channel on drops it, with one note in
+  the status and one log line ("turned on again elsewhere"). A Turn off
+  without a 2xx (not sent, 429, 5xx, network, no answer) is kept and sent
+  again as before (3 times at most): the stop is never blocked. Close of a
+  gate unchanged (never sent again once it may have left).
 - **Sensitive, off by default**: relay Turn on (`allow_relays`), gate and
   garage door Open (`allow_open_gates`), door/gateway lock Open
   (`allow_open_doors`), read on the configuration of the moment, again in
@@ -128,8 +134,9 @@ server address>` (seen in the wiki example `aHR0cHM6Ly9zdnIzLnN1cGxhLm9yZw==`
   color 0..0xFFFFFF, position 0..100 → `SHUT_PARTIALLY` with `percentage`
   = % shut (the wiki says "how much to shut": **to check**).
 - **Categories**: `lighting`, `security`. No `keywords`, no `countries`.
-- **Mutants**: 51 in `scripts/mutants.mjs` (29, plus the 7 guards found
-  surviving by review r1 and the guards of its fixes), all killed.
+- **Mutants**: 57 in `scripts/mutants.mjs` (29, plus the 7 guards found
+  surviving by review r1 and the guards of its fixes, plus 6 for the Turn off
+  taken), all killed.
 - **CI**: `timeout-minutes` added to the jobs of `.github/workflows/ci.yml`
   (as gladys-digitalocean).
 

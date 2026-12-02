@@ -226,6 +226,10 @@ export const T = {
       'Turn off: not taken yet by SUPLA Cloud: kept, sent again by the next reads (3 times at most) until the channel reads off.',
       'Éteindre : pas encore pris par SUPLA Cloud : gardé, renvoyé par les prochaines lectures (3 fois au plus) jusqu’à ce que le canal se lise éteint.',
     ),
+    onAgain: both(
+      'Turn off: taken by SUPLA Cloud, but the channel reads on again (turned on by the SUPLA app or a switch?): accepted, not sent again.',
+      'Éteindre : pris par SUPLA Cloud, mais le canal se relit allumé (rallumé par l’appli SUPLA ou un interrupteur ?) : accepté, pas renvoyé.',
+    ),
     confirmed: (action) => {
       const n = commandName(action);
       return both(`${n.en}: done, the channel reads so.`, `${n.fr} : fait, le canal se lit ainsi.`);

@@ -52,14 +52,17 @@ growing, kept across restarts).
   does not let it leave within 3.5 s ("nothing sent"; a Turn off is then
   kept, see below). No option, pause, quota, refused token, offline channel,
   read, other command in progress, Test button nor new token saved holds them
-  or cuts them in flight. A Turn off is kept until a read, left after it,
+  or cuts them in flight. A Turn off that SUPLA Cloud did not take (not
+  sent, 429, 5xx, network, no answer) is kept until a read, left after it,
   shows the channel off: while it reads on, the next reads send it again (3
-  times at most, 10 min at most). A newer command of that channel cancels it
-  only when SUPLA Cloud takes it (2xx); refused (4xx, 429) or unanswered, the
-  Turn off stays kept. Once the channel reads off, it is never sent again: a
-  light turned on next by the SUPLA app or a switch is not targeted. Limit: a
-  light turned on by the SUPLA app before any read shows it off (the read at
-  3 s missed, channel offline) is turned off again.
+  times at most, 10 min at most). A Turn off taken by SUPLA Cloud (2xx) is
+  never sent again by itself: if a later read shows the channel on, it was
+  turned on again by someone else (SUPLA app, switch); the integration
+  accepts it, forgets that Turn off and says so once in its status and log.
+  A newer command of that channel cancels a kept Turn off only when SUPLA
+  Cloud takes it (2xx); refused (4xx, 429) or unanswered, the Turn off stays
+  kept. Once the channel reads off, it is never sent again: a light turned
+  on next by the SUPLA app or a switch is not targeted.
   A Close is never sent twice by itself: one more impulse could open the gate
   again.
 - **Behind an option, off by default**: turning a relay on (_Allow turning
