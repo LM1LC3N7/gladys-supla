@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-02
+
 ### Added
 
 - SUPLA Cloud (cloud.supla.org or self-hosted) through its API v3 with a
@@ -25,3 +27,6 @@ the notes of the version's GitHub Release.
   door) and opening a door lock each behind an option, off by default.
 - Refused token kept as a short salted mark; 429 and 5xx pauses kept in /data;
   reads wait when the API quota of the account is nearly used.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-supla/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-supla/releases/tag/v0.1.1
