@@ -149,3 +149,7 @@ server address>` (seen in the wiki example `aHR0cHM6Ly9zdnIzLnN1cGxhLm9yZw==`
   confirmed by the user).
 - Thermostats (with bounds), electricity meters (`energy` rules), valves
   (protective close), facade blinds.
+
+## Next patch
+
+- Review supla-noresend-r1 minors (`_lots/lot26/reviews/supla-noresend-r1.md`): docs and the `onAgain` note should say that an acknowledged Off read back on may also be an Off the device did not apply; `src/app.js:1201` waits 250 ms for nothing after the last try of a resend.
