@@ -5,80 +5,61 @@ contributors.
 
 ## What this is
 
-A Gladys Assistant **external integration**: a Node.js service (Node 22+, ESM,
-no build step) that runs in its own sandboxed Docker container and talks to
-Gladys through
+A Gladys Assistant **external integration** for SUPLA Cloud: a Node.js service
+(Node 22+, ESM, no build step) that runs in its own sandboxed Docker container
+and talks to Gladys through
 [`@gladysassistant/integration-sdk`](https://github.com/GladysAssistant/integration-sdk-js),
-its only runtime dependency. It started from the official JavaScript template.
+its only runtime dependency, and to the SUPLA Cloud named inside the token
+(API v3).
 
 ## Commands
 
 ```bash
 npm install
-npm test                                  # node --test, the built-in runner
-node --test test/devices.test.js          # one file
-node --test --test-name-pattern "plug"    # tests whose name matches
-npm run lint                              # ESLint
-npm run format:check                      # Prettier, as the CI runs it
-npm run format                            # Prettier, fix in place
-npx github:GladysAssistant/integration-store .   # store admission checks
+gi test                                     # or npm test (node --test --test-timeout=60000)
+gi ci                                       # format, lint, Node 24 and 22, Docker, store validator
+node --test test/commands.test.js           # one file
+memcap node scripts/mutants.mjs "$(mktemp -d)"   # mutation checks of the guards
+node scripts/cover.mjs cover.png            # the cover (800x534)
 ```
-
-The CI (`.github/workflows/ci.yml`) runs `format:check`, `lint` and `test` on
-Node 22 and 24, and builds the Docker image: run the three commands before
-pushing.
 
 ## Architecture
 
 ```
-index.js                          SDK wiring only: handlers registered before connect()
-src/devices/index.js              registry of the device blueprints + dispatch helpers
-src/devices/<type>.js             one device type per file (buildDevice, onPoll, onSetValue...)
-src/scenes.js                     scene action handlers (manifest `scene_actions`)
-src/widgets.js                    dashboard widget handlers (manifest `widgets`)
-src/config.js                     DEFAULT_CONFIG (mirrors the manifest defaults) + normalization
-src/weather.js                    example driver (Open-Meteo)
-gladys-assistant-integration.json manifest: name, config_schema, actions, image...
-docs/en.md, docs/fr.md            user documentation, re-hosted by Gladys (mandatory)
-test/                             node --test, against the SDK's fake Gladys (integration-sdk/testing)
-.github/scripts/release.mjs       release helpers (manifest bump, changelog), tested in test/
+index.js            SDK wiring only
+src/handlers.js     the SDK handlers (shared with the tests)
+src/app.js          the app: lifecycle, reads, quota, pauses, Discovery, states, commands
+src/api.js          the HTTPS client of the API v3 and the strict parsers
+src/config.js       the configuration, normalized; the server read from the token
+src/devices.js      the device blueprints (one per channel kind) and external ids
+src/store.js        /data (refusal mark, pause, last read, close guards, Turn offs kept)
+src/constants.js    paths, functions, actions, timings, limits, keys
+src/i18n.js         every text users read (en, fr)
+test/helpers/       the simulated SUPLA Cloud (fakeSupla.js) and the setup on the fake Gladys
+test/kit/           the clocks and certificates of gladys-testkit
 ```
+
+- The token travels only in `Authorization: Bearer` to the server named in
+  its second part (base64), in HTTPS with the CA check of Node.
+- A 401 answered as JSON on the channel list refuses the token (16-bit mark
+  in /data); a 401 without JSON, a 403, or a 401/403 on a command never does.
+- Clocks: monotonic for every decision; wall time only for /data; the Date
+  header of SUPLA for the quota reset.
 
 ## Rules
 
-- **External ids are forever.** Build them with
-  `gladys.externalIds(type, platformId)`, `platformId` being the unique id the
-  platform gives the device (serial, cloud id, MAC), never a label. Gladys keys
-  devices, their history, scenes and dashboards on them: changing one creates a
-  new device and orphans the old one. The same goes for every key users store:
-  manifest `config_schema`, `actions`, widget and scene keys, feature keys.
-- **Every feature carries `name`, `min`, `max`, `read_only` and
-  `has_feedback`**, even where they mean nothing: Gladys stores them NOT NULL.
-  `min`/`max` are `0`/`1` for a binary feature, the real range for a numeric
-  one, `0`/`0` for a feature without a range (text, image...). A missing one
-  can pass the publication on a core that does not check it, then fail when
-  the user clicks "Add" (HTTP 422 `t_device_feature.min cannot be null`). The
-  SDK's fake Gladys refuses it on publication, and `test/devices.test.js`
-  checks them.
-- **The container rootfs is read-only.** Write only under `/data`, the one
-  writable volume. Never log tokens, passwords or API keys.
-- **Versions belong to the Release workflow** (Actions → Release). Never edit
-  `version` in `package.json` or in the manifest, nor the `docker_image` tag,
-  by hand — except on the README's hand-pushed tag path, which bumps all three
-  together before tagging. `test/manifest.test.js` checks they agree.
-- **Changelog.** Every user-visible change adds a line under `## [Unreleased]`
-  in `CHANGELOG.md` (`### Added`, `Changed`, `Fixed`, `Removed`, `Security`).
-  Never write a version heading: the Release workflow moves the section, and it
-  becomes the notes of the GitHub Release.
-- **Manifest.** Texts are multi-language objects `{ "en": ..., "fr": ... }`:
-  `label`, `description` and `placeholder` alike, never a plain string. The
-  catalog `description` holds 10 to 100 characters per language. A field the
-  older cores do not know needs a higher `gladys_version` minimum
-  (`categories`: 4.86.0; `widgets`, `scene_triggers`, `scene_actions`,
-  `type: "provider"`: 5.1.0). `test/manifest.test.js` ties the manifest to the
-  code (defaults, action, scene and widget handlers): change both sides
-  together.
-- **User-facing text** is bilingual (English and French): action messages,
-  manifest texts, and `docs/en.md` / `docs/fr.md`, kept in sync.
-- **Style.** Prettier formats, ESLint catches mistakes. Comments explain why,
-  in English. Tests never touch the network.
+- **SUPLA Cloud is GPL**: its API is called from its OpenAPI description;
+  its code is never read, copied nor ported.
+- **External ids are forever**: `supla-channel:<channel id>` and the feature
+  keys of `src/constants.js` (FEATURES), built with `gladys.externalIds`.
+- **Only the listed actions** (`SUPLA_ACTIONS`): never TOGGLE, OPEN_CLOSE,
+  COPY nor any change of the account.
+- **Protective actions are never blocked** (Turn off, Stop, Close of a gate);
+  sensitive ones stay off by default behind their option; gates, garage
+  doors and locks are buttons, never switches.
+- **A device published again never loses a feature** (`withCreatedFeatures`).
+- **The container rootfs is read-only**: write only under `/data`.
+- **Versions belong to the Release workflow**; `test/manifest.test.js` checks
+  that package.json, the lock and the manifest agree.
+- **Changelog**: every user-visible change under `## [Unreleased]`.
+- **User-facing text** is bilingual (English and French), docs included.

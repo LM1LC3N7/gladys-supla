@@ -1,61 +1,75 @@
-# Demo Devices Template
+# SUPLA
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+Gladys reads your SUPLA installation through **SUPLA Cloud** (cloud.supla.org,
+or your own self-hosted SUPLA Cloud) and its API v3, with a personal access
+token. Each channel of a handled kind becomes a device to add from the
+Discovery.
 
-## What you get
+Unofficial integration, not affiliated with SUPLA. Never tested with a real
+device: written from the API description of SUPLA Cloud and tested against a
+simulated server.
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+## Setup
 
-## Configuration
+1. In SUPLA Cloud: **My account**, **Integrations**, **Personal access
+   tokens**, **Generate**. Scopes: **Channels (read)**, plus **Channels
+   (execute actions)** for the commands.
+2. Copy the whole token: its second part (after the dot) is the address of
+   your SUPLA Cloud. Gladys sends the token only to that server, in HTTPS, with
+   a valid certificate (a self-hosted SUPLA Cloud with a self-signed
+   certificate is not supported yet).
+3. Paste it in the configuration of the integration, save, then add the
+   devices from the Discovery.
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+## What is read
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+| SUPLA function                                                                          | Gladys features                                         |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Thermometer, humidity, temperature and humidity, pressure                               | temperature (°C), humidity (%), pressure (hPa)          |
+| Opening sensors (gate, gateway, garage door, door, roller shutter, window, roof window) | closed (1 closed, 0 open)                               |
+| Light switch, dimmer, RGB lighting, dimmer and RGB                                      | power, brightness, color                                |
+| Power switch, staircase timer                                                           | relay (on/off)                                          |
+| Roller shutter                                                                          | open / close / stop, position (% open)                  |
+| Gate, garage door                                                                       | closed (from the paired sensor), Open and Close buttons |
+| Gateway lock, door lock                                                                 | Open button                                             |
 
-## Actions
+Thermostats, meters, valves and the other functions are left out (the status
+counts them). A channel offline in SUPLA Cloud publishes nothing and shows an
+"offline" badge; a "no value" of a sensor (such as -275 °C) is never published.
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+The channels are read every 60 s by default (30 to 3600), one request per
+read. SUPLA Cloud limits the API requests of an account: when few are left, the
+reads wait for the reset; a 429 or a 5xx pauses the reads (1 min to 6 h,
+growing, kept across restarts).
 
-## Scenes
+## Commands and options
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+- **Never blocked**: turning a light or a relay off, stopping a shutter,
+  closing a gate. They are refused only when the integration has no valid
+  token, or when SUPLA Cloud answers an error (the action is not possible on
+  that channel, or the token lacks the "execute actions" scope). No option,
+  pause, quota, refused token, offline channel, read or other command in
+  progress holds them. A Turn off is kept until a read shows the channel off:
+  while it reads on, the next reads send it again (3 times at most, 10 min at
+  most); a newer command of that channel that left cancels it.
+  A Close is never sent twice by itself: one more impulse could open the gate
+  again.
+- **Behind an option, off by default**: turning a relay on (_Allow turning
+  relays on_), opening a gate or a garage door (_Allow opening gates and garage
+  doors_), opening a door lock (_Allow opening door locks_). Closing a garage
+  door needs the gate option too: an up-and-over door moves on each impulse,
+  whatever its position. For 30 s after a Close, the Open of that gate or
+  garage door is refused.
+- **Free**: turning a light on, brightness, color, opening, closing and
+  positioning a roller shutter.
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+Each command (but the never blocked ones) reads the channel first (function,
+connection, state), is checked again right before it is sent, and answers
+Gladys within 3.5 s. It is "done" once a later read shows it (reads after 3,
+10 and 30 s); the result stays in the status of the integration for 10 min.
 
-## Dashboard
+## Privacy
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
-
-## Troubleshooting
-
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+The token is kept by Gladys in its database, never shown again, never written
+to the logs, the status nor /data. A refused token leaves only a 16-bit salted
+mark in /data, so that it is not tried again alone after a restart.

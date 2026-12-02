@@ -1,177 +1,149 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "SUPLA",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "SUPLA Cloud: sensors, lights, relays, roller shutters, gates and door locks.",
+    "fr": "SUPLA Cloud : capteurs, lumières, relais, volets roulants, portails et serrures."
   },
-  "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
+  "version": "0.1.0",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-supla:0.1.0",
   "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-supla/main/cover.png",
+  "categories": ["lighting", "security"],
+  "transports": ["cloud"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "How it works",
+        "fr": "Fonctionnement"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Gladys reads your SUPLA installation through the API v3 of SUPLA Cloud (cloud.supla.org or your own self-hosted SUPLA Cloud) with a personal access token: thermometers, humidity and pressure sensors, opening sensors, lights (on/off, brightness, color), relays, roller shutters, gates, garage doors and door locks, as devices to add from the Discovery. Turning a light off, stopping a shutter and closing a gate are never blocked. Turning a relay on, opening a gate or a garage door (closing a garage door too) and opening a door lock are each off until you allow them below. Thermostats are not handled yet. Never tested with a real device. Unofficial integration, not affiliated with SUPLA.",
+        "fr": "Gladys lit votre installation SUPLA par l'API v3 de SUPLA Cloud (cloud.supla.org ou votre propre SUPLA Cloud auto-hébergé) avec un jeton d'accès personnel : thermomètres, capteurs d'humidité et de pression, capteurs d'ouverture, lumières (marche/arrêt, luminosité, couleur), relais, volets roulants, portails, portes de garage et serrures, comme appareils à ajouter depuis la Découverte. Éteindre une lumière, arrêter un volet et fermer un portail ne sont jamais bloqués. Allumer un relais, ouvrir un portail ou une porte de garage (fermer une porte de garage aussi) et ouvrir une serrure sont chacun désactivés tant que vous ne les autorisez pas plus bas. Les thermostats ne sont pas encore gérés. Jamais testé avec un vrai appareil. Intégration non officielle, sans lien avec SUPLA."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://cloud.supla.org/api-docs/docs.html",
+          "label": {
+            "en": "SUPLA Cloud API documentation",
+            "fr": "Documentation de l'API SUPLA Cloud"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "token",
+      "type": "secret",
+      "label": {
+        "en": "SUPLA personal access token",
+        "fr": "Jeton d'accès personnel SUPLA"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
-    },
-    {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
       "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+        "en": "SUPLA Cloud, My account, Integrations, Personal access tokens, Generate. Scopes: Channels (read) to read, plus Channels (execute actions) for the commands. Copy the whole token (it ends with the address of your SUPLA Cloud). Kept by Gladys in its database, never shown again, sent only to SUPLA Cloud (the server named inside the token, in HTTPS). If SUPLA Cloud refuses it, Gladys stops until you save another one or click Test.",
+        "fr": "SUPLA Cloud, Mon compte, Intégrations, Jetons d'accès personnels, Générer. Droits : Canaux (lecture) pour lire, plus Canaux (exécuter des actions) pour les commandes. Copiez le jeton entier (il se termine par l'adresse de votre SUPLA Cloud). Gardé par Gladys dans sa base, jamais réaffiché, envoyé seulement à SUPLA Cloud (le serveur indiqué dans le jeton, en HTTPS). Si SUPLA Cloud le refuse, Gladys s'arrête jusqu'à l'enregistrement d'un autre ou un clic sur Tester."
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
+      "required": true
     },
     {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
-      "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
-    },
-    {
-      "key": "poll_frequency",
+      "key": "poll_interval",
       "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "label": {
+        "en": "Refresh interval (s)",
+        "fr": "Intervalle de rafraîchissement (s)"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "How often the channels are read, in seconds (30 to 3600). One request per read; SUPLA Cloud limits the API requests of an account.",
+        "fr": "Fréquence de lecture des canaux, en secondes (30 à 3600). Une requête par lecture ; SUPLA Cloud limite les requêtes d'API d'un compte."
       },
       "required": false,
-      "default": 300,
-      "min": 60,
+      "default": 60,
+      "min": 30,
       "max": 3600
+    },
+    {
+      "key": "allow_relays",
+      "type": "boolean",
+      "label": {
+        "en": "Allow turning relays on",
+        "fr": "Autoriser l'allumage des relais"
+      },
+      "description": {
+        "en": "Power switches and staircase timers: off by default, a relay can only be turned off. A relay may power anything (heater, pump, gate motor): allow it only if you know what each relay drives.",
+        "fr": "Interrupteurs de puissance et minuteries d'escalier : désactivé par défaut, un relais peut seulement être éteint. Un relais peut alimenter n'importe quoi (radiateur, pompe, moteur de portail) : autorisez-le seulement si vous savez ce que chaque relais commande."
+      },
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "allow_open_gates",
+      "type": "boolean",
+      "label": {
+        "en": "Allow opening gates and garage doors",
+        "fr": "Autoriser l'ouverture des portails et portes de garage"
+      },
+      "description": {
+        "en": "Off by default: the Open buttons of gates and garage doors are refused. Close a gate is never blocked; Close a garage door needs this option too (an up-and-over door moves on one impulse, whatever its position).",
+        "fr": "Désactivé par défaut : les boutons Ouvrir des portails et portes de garage sont refusés. Fermer un portail n'est jamais bloqué ; Fermer une porte de garage exige aussi cette option (une porte à bascule bouge à chaque impulsion, quelle que soit sa position)."
+      },
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "allow_open_doors",
+      "type": "boolean",
+      "label": {
+        "en": "Allow opening door locks",
+        "fr": "Autoriser l'ouverture des serrures"
+      },
+      "description": {
+        "en": "Off by default: the Open button of door and gateway locks is refused.",
+        "fr": "Désactivé par défaut : le bouton Ouvrir des serrures de porte et de portillon est refusé."
+      },
+      "required": false,
+      "default": false
+    },
+    {
+      "key": "language",
+      "type": "select",
+      "label": {
+        "en": "Language of the names and messages",
+        "fr": "Langue des noms et messages"
+      },
+      "required": false,
+      "default": "fr",
+      "options": [
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français"
+          }
+        },
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais"
+          }
+        }
+      ]
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
+      "key": "test_connection",
+      "label": {
+        "en": "Test the connection",
+        "fr": "Tester la connexion"
+      },
+      "description": {
+        "en": "Reads the list of channels, again only when the last read is older than the refresh; otherwise it says the last result. While the token is refused, it tries it again (once per 10 s).",
+        "fr": "Lit la liste des canaux, de nouveau seulement quand la dernière lecture est plus ancienne que le rafraîchissement ; sinon il donne le dernier résultat. Tant que le jeton est refusé, il le réessaie (une fois par 10 s)."
+      },
       "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
-    }
-  ],
-  "scene_triggers": [
-    {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
-      "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
-      },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "key": "target",
-          "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
-        }
-      ]
-    }
-  ],
-  "scene_actions": [
-    {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
-      },
-      "timeout_seconds": 15,
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ],
-      "outputs": [
-        {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
-        }
-      ]
-    }
-  ],
-  "widgets": [
-    {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
-      },
-      "icon": "activity",
-      "action_timeout_seconds": 15
     }
   ]
 }

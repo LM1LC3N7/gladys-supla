@@ -1,67 +1,78 @@
-# Template de démonstration
+# SUPLA
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Gladys lit votre installation SUPLA par **SUPLA Cloud** (cloud.supla.org, ou
+votre propre SUPLA Cloud auto-hébergé) et son API v3, avec un jeton d'accès
+personnel. Chaque canal d'un type géré devient un appareil à ajouter depuis la
+Découverte.
 
-## Ce que vous obtenez
+Intégration non officielle, sans lien avec SUPLA. Jamais testé avec un vrai
+appareil : écrite d'après la description de l'API de SUPLA Cloud et testée
+contre un serveur simulé.
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+## Mise en place
 
-## Configuration
+1. Dans SUPLA Cloud : **Mon compte**, **Intégrations**, **Jetons d'accès
+   personnels**, **Générer**. Droits : **Canaux (lecture)**, plus **Canaux
+   (exécuter des actions)** pour les commandes.
+2. Copiez le jeton entier : sa seconde partie (après le point) est l'adresse de
+   votre SUPLA Cloud. Gladys n'envoie le jeton qu'à ce serveur, en HTTPS, avec
+   un certificat valide (un SUPLA Cloud auto-hébergé avec un certificat
+   auto-signé n'est pas encore pris en charge).
+3. Collez-le dans la configuration de l'intégration, enregistrez, puis ajoutez
+   les appareils depuis la Découverte.
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+## Ce qui est lu
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+| Fonction SUPLA                                                                                     | Fonctions Gladys                                  |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Thermomètre, humidité, température et humidité, pression                                           | température (°C), humidité (%), pression (hPa)    |
+| Capteurs d'ouverture (portail, portillon, porte de garage, porte, volet, fenêtre, fenêtre de toit) | fermé (1 fermé, 0 ouvert)                         |
+| Interrupteur d'éclairage, variateur, éclairage RVB, variateur et RVB                               | marche, luminosité, couleur                       |
+| Interrupteur de puissance, minuterie d'escalier                                                    | relais (marche/arrêt)                             |
+| Volet roulant                                                                                      | ouvrir / fermer / arrêter, position (% ouvert)    |
+| Portail, porte de garage                                                                           | fermé (capteur associé), boutons Ouvrir et Fermer |
+| Serrure de portillon, serrure de porte                                                             | bouton Ouvrir                                     |
 
-## Actions
+Thermostats, compteurs, vannes et autres fonctions sont laissés de côté (le
+statut les compte). Un canal hors ligne dans SUPLA Cloud ne publie rien et
+affiche un badge « hors ligne » ; un « pas de valeur » d'un capteur (comme
+-275 °C) n'est jamais publié.
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+Les canaux sont lus toutes les 60 s par défaut (30 à 3600), une requête par
+lecture. SUPLA Cloud limite les requêtes d'API d'un compte : quand il en reste
+peu, les lectures attendent la remise à zéro ; un 429 ou un 5xx met les
+lectures en pause (1 min à 6 h, croissante, gardée après un redémarrage).
 
-## Scènes
+## Commandes et options
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+- **Jamais bloquées** : éteindre une lumière ou un relais, arrêter un volet,
+  fermer un portail. Elles ne sont refusées que si l'intégration n'a pas de
+  jeton valide, ou si SUPLA Cloud répond une erreur (action impossible sur ce
+  canal, ou jeton sans le droit « exécuter des actions »). Aucune option,
+  pause, quota, jeton refusé, canal hors ligne, lecture ou autre commande en
+  cours ne les retient. Un Éteindre est gardé jusqu'à ce qu'une lecture montre
+  le canal éteint : tant qu'il se lit allumé, les lectures suivantes le
+  renvoient (3 fois au plus, 10 min au plus) ; une commande plus récente de ce
+  canal, partie, l'annule. Un Fermer n'est jamais renvoyé de lui-même : une
+  impulsion de plus pourrait rouvrir le portail.
+- **Derrière une option, désactivée par défaut** : allumer un relais
+  (_Autoriser l'allumage des relais_), ouvrir un portail ou une porte de
+  garage (_Autoriser l'ouverture des portails et portes de garage_), ouvrir
+  une serrure (_Autoriser l'ouverture des serrures_). Fermer une porte de
+  garage exige aussi l'option des portails : une porte à bascule bouge à
+  chaque impulsion, quelle que soit sa position. Pendant 30 s après un Fermer,
+  l'Ouvrir de ce portail ou de cette porte de garage est refusé.
+- **Libres** : allumer une lumière, luminosité, couleur, ouvrir, fermer et
+  positionner un volet roulant.
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+Chaque commande (sauf celles jamais bloquées) lit d'abord le canal (fonction,
+connexion, état), est revérifiée juste avant l'envoi et répond à Gladys en
+3,5 s. Elle est « faite » quand une lecture suivante le montre (relectures à
+3, 10 et 30 s) ; le résultat reste 10 min dans le statut de l'intégration.
 
-## Tableau de bord
+## Vie privée
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
-
-## Dépannage
-
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+Le jeton est gardé par Gladys dans sa base, jamais réaffiché, jamais écrit
+dans les journaux, le statut ni /data. Un jeton refusé ne laisse dans /data
+qu'une marque salée de 16 bits, pour ne pas le réessayer tout seul après un
+redémarrage.
