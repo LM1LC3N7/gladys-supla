@@ -3,7 +3,7 @@
 A [Gladys Assistant](https://gladysassistant.com) external integration for **SUPLA Cloud**
 (cloud.supla.org or self-hosted): thermometers, humidity, pressure and opening sensors, lights (on/off,
 brightness, color), relays, roller shutters, gates, garage doors and door locks, through the API v3 of
-SUPLA Cloud with a personal access token. Unofficial, not affiliated with SUPLA. Never tested with a real
+SUPLA Cloud with a personal access token. SUPLA and its logo are trademarks of AC SOFTWARE sp. z o.o. This integration is unofficial and is not affiliated with SUPLA or AC SOFTWARE sp. z o.o., nor endorsed or sponsored by either. Never tested with a real
 device.
 
 - The token is sent only to the server named inside it (its second part, in base64), in HTTPS with the CA

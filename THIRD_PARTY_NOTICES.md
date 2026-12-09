@@ -12,8 +12,7 @@ SUPLA Cloud itself is published under the GNU GPL. No code is copied from it,
 ported or read: the integration is an API client written from the API
 description only, and talks to SUPLA Cloud over HTTPS as any other client does.
 
-SUPLA is a name of its owners; this integration is unofficial and not
-affiliated with SUPLA.
+SUPLA and its logo are trademarks of AC SOFTWARE sp. z o.o. This integration is unofficial and is not affiliated with SUPLA or AC SOFTWARE sp. z o.o., nor endorsed or sponsored by either.
 
 ## Runtime dependency
 

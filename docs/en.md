@@ -5,7 +5,7 @@ or your own self-hosted SUPLA Cloud) and its API v3, with a personal access
 token. Each channel of a handled kind becomes a device to add from the
 Discovery.
 
-Unofficial integration, not affiliated with SUPLA. Never tested with a real
+SUPLA and its logo are trademarks of AC SOFTWARE sp. z o.o. This integration is unofficial and is not affiliated with SUPLA or AC SOFTWARE sp. z o.o., nor endorsed or sponsored by either. Never tested with a real
 device: written from the API description of SUPLA Cloud and tested against a
 simulated server.
 

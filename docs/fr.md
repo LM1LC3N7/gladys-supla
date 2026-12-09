@@ -5,7 +5,7 @@ votre propre SUPLA Cloud auto-hébergé) et son API v3, avec un jeton d'accès
 personnel. Chaque canal d'un type géré devient un appareil à ajouter depuis la
 Découverte.
 
-Intégration non officielle, sans lien avec SUPLA. Jamais testé avec un vrai
+SUPLA et son logo sont des marques d'AC SOFTWARE sp. z o.o. Cette intégration est non officielle, sans lien avec SUPLA ni avec AC SOFTWARE sp. z o.o., ni approuvée par eux. Jamais testé avec un vrai
 appareil : écrite d'après la description de l'API de SUPLA Cloud et testée
 contre un serveur simulé.
 

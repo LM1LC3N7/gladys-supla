@@ -139,6 +139,7 @@ server address>` (seen in the wiki example `aHR0cHM6Ly9zdnIzLnN1cGxhLm9yZw==`
   taken), all killed.
 - **CI**: `timeout-minutes` added to the jobs of `.github/workflows/ci.yml`
   (as gladys-digitalocean).
+- Official logo (rule of Louis 2026-12-05): permitted. Logo = the SUPLA mark (white PNG, 57x60) of the header/footer of https://supla.org/en/, on a dark card; no brand rule or logo clause on the site. Owner: AC SOFTWARE sp. z o.o., operator of supla.org (read in https://supla.org/en/privacy-policy).
 
 ## Next
 
