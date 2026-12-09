@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-09
+
 ### Changed
 
 - Cover: the official logo of SUPLA (with its trademark notice)
@@ -43,6 +45,7 @@ the notes of the version's GitHub Release.
 - Refused token kept as a short salted mark; 429 and 5xx pauses kept in /data;
   reads wait when the API quota of the account is nearly used.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-supla/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-supla/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/LM1LC3N7/gladys-supla/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/LM1LC3N7/gladys-supla/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/LM1LC3N7/gladys-supla/releases/tag/v0.1.1

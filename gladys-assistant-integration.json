@@ -6,8 +6,8 @@
     "en": "SUPLA Cloud: sensors, lights, relays, roller shutters, gates and door locks.",
     "fr": "SUPLA Cloud : capteurs, lumières, relais, volets roulants, portails et serrures."
   },
-  "version": "0.1.2",
-  "docker_image": "ghcr.io/lm1lc3n7/gladys-supla:0.1.2",
+  "version": "0.1.3",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-supla:0.1.3",
   "gladys_version": ">=5.1.0",
   "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-supla/main/cover.png",
   "categories": ["lighting", "security"],
